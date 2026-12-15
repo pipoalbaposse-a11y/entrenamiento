@@ -1,4 +1,4 @@
-const CACHE = 'entreno-v6';
+const CACHE = 'entreno-v7';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './bjj/', './bjj/index.html', './bjj/manifest.json', './bjj/icon-192.png', './bjj/icon-512.png'];
 self.addEventListener('install', e => {

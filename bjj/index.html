@@ -143,7 +143,8 @@ const audio = () => { try { ac = ac || new (window.AudioContext || window.webkit
 const tone = (at, f, d, v = .35, type = 'square') => { if (!$('o-beep').checked || !ac) return; at = Math.max(at, ac.currentTime); const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, at); g.gain.exponentialRampToValueAtTime(.001, at + d); o.connect(g).connect(ac.destination); o.start(at); o.stop(at + d + .02); sched.push(o); };
 const beep = (f, d, v) => { if (audio()) tone(ac.currentTime, f, d, v); };
 const buzzer = at => { tone(at, 196, 1.3, .5, 'sawtooth'); tone(at, 233, 1.3, .3, 'sawtooth'); };
-const say = txt => { if (!txt || !$('o-voice').checked || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = 'es-AR'; u.rate = 1.05;
+let spoken = new Set();
+const say = txt => { if (!txt || !$('o-voice').checked || !window.speechSynthesis) return; try { spoken = new Set(norm(txt).split(' ').filter(Boolean).flatMap(w => [w, { dos: '2', tres: '3', cuatro: '4', '2': 'dos', '3': 'tres', '4': 'cuatro' }[w]]).filter(Boolean)); speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = 'es-AR'; u.rate = 1.05;
   quietUntil = performance.now() + 1200 + txt.length * 90; u.onend = () => { quietUntil = performance.now() + 700; }; speechSynthesis.speak(u); } catch {} };
 const askNotify = () => { try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {} };
 const notify = async (title, body) => { try { navigator.vibrate?.([500, 150, 500]); if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -154,8 +155,8 @@ const wake = async () => { const want = T.run || handsFree; try { if (want && na
 /* ---------- score ---------- */
 const SIDES = ['red', 'blue'], COLOR = { red: 'Rojo', blue: 'Azul' };
 const blank = side => ({ name: COLOR[side], pts: 0, adv: 0, pen: 0, sub: false });
-let S = L.get('score', null) || { red: blank('red'), blue: blank('blue') }, hist = [], over = false;
-const save = () => L.set('score', S);
+let S = L.get('score', null) || { red: blank('red'), blue: blank('blue') }, hist = L.get('hist', []), over = false;
+const save = () => { L.set('score', S); L.set('hist', hist); const u = $('undo'); if (u) { u.textContent = hist.length ? 'Deshacer (' + hist.length + ')' : 'Deshacer'; u.disabled = !hist.length; } };
 const LABEL = { 2: 'Dos puntos', 3: 'Tres puntos', 4: 'Cuatro puntos', adv: 'Ventaja', pen: 'Castigo', sub: 'Finalización' };
 const line = () => `${S.red.name} ${S.red.pts}, ${S.blue.name} ${S.blue.pts}` + (S.red.adv || S.blue.adv ? `. Ventajas ${S.red.adv} a ${S.blue.adv}` : '');
 const pts = n => n + (n === 1 ? ' punto' : ' puntos');
@@ -180,7 +181,7 @@ const score = (side, what, label) => {
   say((label || LABEL[what]) + ' para ' + a.name + '. ' + line());
 };
 const undo = () => { const last = hist.pop(); if (!last) { say('No hay nada para deshacer'); return; }
-  S = JSON.parse(last); if (over && !S.red.sub && !S.blue.sub && T.i < segs.length) over = false; save(); paintAll(); say('Deshecho. ' + line()); };
+  S = JSON.parse(last); if (over && !S.red.sub && !S.blue.sub && T.i < segs.length) over = false; save(); paintAll(); say('Deshecho'); };
 const newMatch = () => { S = { red: { ...blank('red'), name: S.red.name }, blue: { ...blank('blue'), name: S.blue.name } }; hist = []; save(); resetClock(); say('Nueva lucha'); };
 
 $('board').innerHTML = SIDES.map(s => `<div class="side ${s}" id="p-${s}">
@@ -286,7 +287,7 @@ const sideOf = w => { if (/^roj[oa]s?$/.test(w)) return 'red'; if (/^azul(es)?$/
 const parse = text => { const out = []; let side = null, act = null;
   const t = (' ' + norm(text) + ' ').replace(/ como (va|vamos|estamos|esta) /g, ' marcador ').replace(/ mar ca?dor /g, ' marcador ');
   for (const w of t.split(' ').filter(Boolean)) {
-    const c = CTRL.find(([re]) => re.test(w)); if (c) { if (out.at(-1)?.k !== c[1]) out.push({ k: c[1] }); side = act = null; continue; }
+    const c = CTRL.find(([re]) => re.test(w)); if (c) { if (!(['board', 'time'].includes(c[1]) && out.at(-1)?.k === c[1])) out.push({ k: c[1] }); side = act = null; continue; }
     const s = sideOf(w), a = ACT.find(([re]) => re.test(w));
     if (s) { if (act) { out.push({ k: 'score', side: s, what: act[1], label: act[2] }); act = null; } else side = s; }
     else if (a) { if (side) { out.push({ k: 'score', side, what: a[1], label: a[2] }); side = null; } else act = a; } }
@@ -304,7 +305,7 @@ const run = (c, heard) => {
   $('heard').innerHTML = 'Escuché “' + esc(heard.trim().slice(-50)) + '” → <b>' + esc(c.k === 'score' ? (c.label || LABEL[c.what]) + ' ' + S[c.side].name : NAMES[c.k]) + '</b>'; };
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition, rec = SR ? new SR() : null;
-let listening = false, autoTry = false, ran = [];
+let listening = false, autoTry = false, ran = [], echo = [];
 const paintMic = reason => { $('resume').hidden = listening || !handsFree; if (!listening && handsFree) $('resume-t').textContent = reason === 'hidden' ? 'La pantalla se apagó o cambiaste de app' : 'El micrófono se detuvo';
   $('mic').dataset.on = listening; $('mic').setAttribute('aria-pressed', listening); $('mic-t').textContent = listening ? 'Escuchando' : 'Manos libres'; };
 if (rec) {
@@ -312,11 +313,11 @@ if (rec) {
   rec.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) {
     let text = e.results[i][0].transcript; const prev = i > 0 ? e.results[i - 1][0].transcript.trim() : '';
     if (prev && norm(text).trim().startsWith(norm(prev).trim())) text = text.trim().slice(prev.length);
-    const cmds = parse(text);
-    if (performance.now() < quietUntil || speechSynthesis?.speaking) { ran[i] = Math.max(ran[i] || 0, cmds.length); continue; }
+    if (!echo[i] && (performance.now() < quietUntil || speechSynthesis?.speaking)) echo[i] = spoken;
+    const cmds = echo[i] ? parse(norm(text).split(' ').filter(w => !echo[i].has(w)).join(' ')).filter(c => ['undo', 'pause', 'board', 'time'].includes(c.k)) : parse(text);
     for (let k = ran[i] || 0; k < cmds.length; k++) run(cmds[k], text);
     ran[i] = Math.max(ran[i] || 0, cmds.length); } };
-  rec.onstart = () => { ran = []; autoTry = false; listening = true; paintMic(); wake(); };
+  rec.onstart = () => { ran = []; echo = []; autoTry = false; listening = true; paintMic(); wake(); };
   const restart = (n = 0) => { if (!handsFree || document.hidden) { paintMic(document.hidden ? 'hidden' : 'stopped'); return; }
     try { rec.start(); } catch { if (n < 5) setTimeout(() => restart(n + 1), 800); else paintMic('stopped'); } };
   rec.onend = () => { listening = false; if (handsFree && !document.hidden) setTimeout(restart, 250); else paintMic(document.hidden ? 'hidden' : 'stopped'); wake(); };
@@ -330,7 +331,7 @@ $('mic').onclick = () => { audio(); if (listening || handsFree) { handsFree = fa
 $('resume').onclick = () => { audio(); listen(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { lock = null; wake(); if (handsFree && !listening) listen(true); } });
 
-resetClock(); hist = [];
+resetClock(); save();
 if (rec && L.get('hf', false)) listen(true);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
 }
