@@ -453,7 +453,7 @@ $('tb-go').onclick = tbGo; $('tb-skip').onclick = tbSkip; $('tb-reset').onclick 
 const tick = () => {
   const now = performance.now();
   if (tm.run) { tm.left = (tm.end - now) / 1000;
-    if (tm.left <= 0) { tm.left = 0; tm.run = false; tm.done = true; say('Terminó el temporizador'); notify('¡Tiempo!', 'Terminó el temporizador de ' + fmt(tm.total)); wake(); }
+    if (tm.left <= 0) { tm.left = 0; tm.run = false; tm.done = true; say('Terminó el tiempo'); notify('¡Tiempo!', 'Terminó el temporizador de ' + fmt(tm.total)); wake(); }
     paintTm(); }
   if (sw.run) paintSw();
   if (tb.run) { while (tb.run && now >= tb.end) { const over = now - tb.end; enter(tb.i + 1); if (tb.run) tb.end -= over; }
