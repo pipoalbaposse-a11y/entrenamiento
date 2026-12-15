@@ -463,7 +463,7 @@ const WORDS = [
   ['start', /\b(empez\w*|inici\w*|arranc\w*|comenz\w*|comienz\w*|dale|vamos|go|start|play)\b/],
   ['pause', /\b(pausa\w*|para|parar|pare|deten\w*|stop|alto|frena\w*|basta)\b/],
   ['resume', /\b(segui\w*|continu\w*|reanud\w*)\b/],
-  ['lap', /\b(vuelta|lap|marca)\b/],
+  ['lap', /\b(vuelta|vueltas|vuela|lap|marca|marcar)\b/],
   ['skip', /\b(salta\w*|siguiente|proxim\w*)\b/],
   ['reset', /\b(reinici\w*|resete\w*|reset|cero)\b/],
   ['save', /\b(guard\w*|anot\w*|registr\w*a)\b/],
@@ -496,7 +496,7 @@ const act = (c, heard) => { if (!c) return false; const h = current();
   const st = $('v-' + view); if (st && view !== 'log') st.scrollIntoView({ block: 'start', behavior: 'smooth' });
   $('heard').innerHTML = 'Escuché “' + esc(heard.trim().slice(-60)) + '” → <b>' + esc({ view: 'cambiar pantalla', timer: 'temporizador', start: 'empezar', pause: 'pausa', resume: 'seguir', lap: 'vuelta', skip: 'saltar', reset: 'reiniciar', save: 'guardar', time: 'tiempo' }[c.cmd]) + '</b>';
   return true; };
-let listening = false, partialDone = false, lastPartial = '';
+let listening = false;
 const paintMic = reason => { $('resume').hidden = listening || !handsFree; if (!listening && handsFree) $('resume-t').textContent = reason === 'hidden' ? 'La pantalla se apagó o cambiaste de app' : 'El micrófono se detuvo'; $('mic').dataset.on = listening; $('mic').setAttribute('aria-pressed', listening); $('mic-t').textContent = listening ? 'Escuchando…' : 'Manos libres';
   if (!listening && reason && reason !== 'stopped') $('heard').textContent = 'El micrófono se apagó (' + (reason === 'hidden' ? 'la página quedó en segundo plano' : reason) + '). Tocá Manos libres para seguir.'; };
 // Browser speech recognition (Chrome). Does not use Claude.
@@ -504,24 +504,25 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const rec = SR ? new SR() : null;
 if (rec) {
   rec.lang = 'es-AR'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  // Each spoken command runs once, counted per result: no waiting for Chrome to close the phrase.
+  const quick = text => norm(text).split(' ').filter(Boolean).map(w => WORDS.find(([, re]) => re.test(w))?.[0]).filter(Boolean);
+  let ran = [];
   rec.onresult = e => {
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const r = e.results[i], text = r[0].transcript;
-      if (!r.isFinal) {
-        if (partialDone) continue;
-        const tail = norm(text).split(' ').filter(Boolean).slice(-6).join(' ');
-        if (tail === lastPartial) continue; lastPartial = tail;
-        const c = parse(tail); if (c && c.cmd !== 'timer' && c.cmd !== 'view') partialDone = act(c, text);
-      } else { if (!partialDone) act(parse(text), text); partialDone = false; lastPartial = ''; }
+      const r = e.results[i]; let text = r[0].transcript;
+      // Some Android phones repeat the previous phrase at the start of the next one: drop it.
+      const prev = i > 0 ? e.results[i - 1][0].transcript.trim() : '';
+      if (prev && norm(text).trim().startsWith(norm(prev).trim())) text = text.trim().slice(prev.length);
+      const cmds = quick(text);
+      for (let k = ran[i] || 0; k < cmds.length; k++) act({ cmd: cmds[k] }, text);
+      ran[i] = Math.max(ran[i] || 0, cmds.length);
+      if (r.isFinal) { const p = parse(text); if (p && (p.cmd === 'timer' || p.cmd === 'view')) act(p, text); }
     }
   };
-  rec.onstart = () => { listening = true; paintMic(); wake(); };
-  rec.onend = () => {
-    listening = false;
-    if (handsFree && !document.hidden) { setTimeout(() => { try { rec.start(); } catch { handsFree = false; paintMic('stopped'); } }, 300); }
-    else paintMic(document.hidden ? 'hidden' : 'stopped');
-    wake();
-  };
+  rec.onstart = () => { ran = []; listening = true; paintMic(); wake(); };
+  const restart = (n = 0) => { if (!handsFree || document.hidden) { paintMic(document.hidden ? 'hidden' : 'stopped'); return; }
+    try { rec.start(); } catch { if (n < 5) setTimeout(() => restart(n + 1), 800); else paintMic('stopped'); } };
+  rec.onend = () => { listening = false; if (handsFree && !document.hidden) setTimeout(restart, 250); else paintMic(document.hidden ? 'hidden' : 'stopped'); wake(); };
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       if (autoTry) { autoTry = false; listening = false; paintMic('stopped'); return; } // needs one tap: the overlay asks for it
