@@ -151,7 +151,7 @@ nav button[aria-selected=true]{background:var(--ink);color:var(--bg);border-colo
     <div class="tog"><input type="checkbox" id="o-beep" checked><label for="o-beep">Pitidos (3, 2, 1 y cambios)</label></div>
     <div class="tog"><input type="checkbox" id="o-voice" checked><label for="o-voice">Avisos por voz</label></div>
     <div class="tog"><input type="checkbox" id="o-auto" checked><label for="o-auto">Guardar solo al terminar intervalos</label></div>
-    <p class="note">Con Manos libres activo la pantalla queda encendida (bajale el brillo para ahorrar batería). Si cambiás de app, al volver tocás la pantalla una vez y sigue escuchando.</p>
+    <p class="note">En segundo plano o con la pantalla apagada, los pitidos y el aviso final siguen sonando (permití las notificaciones la primera vez). Manos libres queda activado: escucha con la app a la vista y se reactiva solo al volver.</p>
   </div>
   <div class="box">
     <h2>Comandos de voz</h2>
@@ -241,6 +241,30 @@ let ac = null;
 const audio = () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch {} return ac; };
 const beep = (f = 880, d = .12, v = .35) => { if (!$('o-beep').checked || !audio()) return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .02); };
 const ok = () => { beep(1318, .07, .25); setTimeout(() => beep(1568, .07, .25), 90); };
+/* Beeps scheduled on the audio clock: they sound on time even when the page is in the background. */
+let sched = [], endT = 0;
+const tone = (at, f, d, v = .35) => { if (!$('o-beep').checked || !ac || at < ac.currentTime - .05) return; const o = ac.createOscillator(), g = ac.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(v, Math.max(at, ac.currentTime)); g.gain.exponentialRampToValueAtTime(.001, Math.max(at, ac.currentTime) + d); o.connect(g).connect(ac.destination); o.start(Math.max(at, ac.currentTime)); o.stop(Math.max(at, ac.currentTime) + d + .02); sched.push(o); };
+const count = (at, d) => { if (d > 3) for (let k = 3; k >= 1; k--) tone(at - k, 660, .12); };
+const finale = at => { tone(at, 1046, .5); tone(at + .25, 1318, .7); };
+const armEnd = () => { clearTimeout(endT); const now = performance.now(); let next = Infinity;
+  if (tm.run) next = Math.min(next, tm.end - now); if (tb.run) next = Math.min(next, tb.end - now);
+  if (next < Infinity) endT = setTimeout(tick, Math.max(0, next) + 60); };
+const resched = () => {
+  sched.forEach(o => { try { o.stop(); } catch {} }); sched = [];
+  if (audio()) { const t0 = ac.currentTime, now = performance.now();
+    if (tm.run) { const left = (tm.end - now) / 1000; count(t0 + left, tm.total); finale(t0 + left); }
+    if (tb.run && tb.i >= 0 && tb.i < segs.length) {
+      let t = (tb.end - now) / 1000; const g = segs[tb.i];
+      if (tb.left >= g.d - .05) tone(t0, g.t === 'work' ? 1046 : 660, .4);
+      count(t0 + t, g.d);
+      for (let j = tb.i + 1; j < segs.length; j++) { const s = segs[j]; tone(t0 + t, s.t === 'work' ? 1046 : 660, .4); count(t0 + t + s.d, s.d); t += s.d; }
+      finale(t0 + t); } }
+  armEnd(); };
+const askNotify = () => { try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {} };
+const notify = async (title, body) => { try { navigator.vibrate?.([400, 150, 400, 150, 800]);
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const opt = { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'entreno', renotify: true, requireInteraction: true, vibrate: [400, 150, 400, 150, 800] };
+  const reg = await navigator.serviceWorker?.getRegistration(); reg ? reg.showNotification(title, opt) : new Notification(title, opt); } catch {} };
 const say = txt => { if (!$('o-voice').checked || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = 'es-AR'; u.rate = 1.05; speechSynthesis.speak(u); } catch {} };
 let lock = null;
 const anyRun = () => tm.run || sw.run || tb.run || handsFree;
@@ -326,8 +350,8 @@ $('copy').onclick = async () => { const rows = [['Fecha', 'Actividad', 'Minutos'
 /* ================= timer ================= */
 let tm = { total: local.get('tm', 300), left: local.get('tm', 300), run: false, end: 0, said: -1, done: false };
 $('tm-chips').innerHTML = [30, 60, 120, 180, 300, 600, 900].map(s => `<button class="ghost" data-s="${s}">${s < 60 ? s + ' s' : s / 60 + ' min'}</button>`).join('');
-const setTimer = s => { s = Math.min(5940, Math.max(5, Math.round(s))); tm = { total: s, left: s, run: false, end: 0, said: -1, done: false }; local.set('tm', s); paintTm(); };
-const tmGo = () => { audio(); if (tm.run) { tm.left = Math.max(0, (tm.end - performance.now()) / 1000); tm.run = false; } else { if (tm.done || tm.left <= 0) tm.left = tm.total; tm.done = false; tm.end = performance.now() + tm.left * 1000; tm.run = true; beep(1046, .2); } wake(); paintTm(); };
+const setTimer = s => { s = Math.min(5940, Math.max(5, Math.round(s))); tm = { total: s, left: s, run: false, end: 0, said: -1, done: false }; local.set('tm', s); resched(); paintTm(); };
+const tmGo = () => { audio(); if (tm.run) { tm.left = Math.max(0, (tm.end - performance.now()) / 1000); tm.run = false; } else { if (tm.done || tm.left <= 0) tm.left = tm.total; tm.done = false; tm.end = performance.now() + tm.left * 1000; tm.run = true; beep(1046, .2); askNotify(); } resched(); wake(); paintTm(); };
 const paintTm = () => {
   const st = $('v-timer'); st.dataset.p = tm.done ? 'done' : tm.run ? 'run' : 'idle';
   $('tm-time').textContent = fmt(tm.left);
@@ -391,11 +415,11 @@ $('presets').onclick = e => { const b = e.target.closest('button'); if (b) { cfg
 $('fields').onclick = e => { const b = e.target.closest('button[data-k]'); if (b) setField(b.dataset.k, cfg[b.dataset.k] + FIELDS.find(f => f[0] === b.dataset.k)[4] * +b.dataset.d); };
 $('fields').onchange = e => { if (e.target.id?.startsWith('f-')) setField(e.target.id.slice(2), e.target.value); };
 const enter = i => { tb.i = i; tb.said = -1;
-  if (i >= segs.length) { tb.run = false; tb.left = 0; paintTb('done'); beep(1046, .5); setTimeout(() => beep(1318, .6), 250); say('Terminaste. Bien hecho'); wake();
+  if (i >= segs.length) { tb.run = false; tb.left = 0; paintTb('done'); say('Terminaste. Bien hecho'); notify('¡Terminaste!', cfg.rounds * cfg.sets + ' rondas completas'); wake();
     const work = cfg.work * cfg.rounds * cfg.sets, mins = totalFrom(0) / 60;
     if ($('o-auto').checked) saveSession({ what: 'Intervalos ' + cfg.work + '/' + cfg.rest, min: mins, note: cfg.rounds * cfg.sets + ' rondas · ' + Math.round(work / 60 * 10) / 10 + ' min de trabajo', kind: 'intervals' });
     return; }
-  const g = segs[i]; tb.end = performance.now() + g.d * 1000; tb.left = g.d; beep(g.t === 'work' ? 1046 : 660, .4);
+  const g = segs[i]; tb.end = performance.now() + g.d * 1000; tb.left = g.d;
   say(g.t === 'work' ? (g.r === cfg.rounds && g.s === cfg.sets ? 'Última ronda' : VOICE.work) : VOICE[g.t]); };
 const paintTb = forced => { const g = segs[tb.i], p = forced || (tb.i < 0 ? 'idle' : g.t);
   $('v-int').dataset.p = p;
@@ -410,25 +434,25 @@ const paintTb = forced => { const g = segs[tb.i], p = forced || (tb.i < 0 ? 'idl
   $('tb-left').textContent = fmt(p === 'idle' ? totalFrom(0) : p === 'done' ? 0 : tb.left + totalFrom(tb.i + 1));
   $('tb-go').textContent = tb.run ? 'Pausar' : p === 'done' ? 'Otra vez' : p === 'idle' ? 'Iniciar' : 'Seguir';
   document.querySelectorAll('#tb-segs i').forEach((el, j) => el.classList.toggle('on', p === 'done' || (tb.i >= 0 && j <= tb.i))); };
-const resetTb = () => { tb = { i: -1, run: false, end: 0, left: 0, said: -1 }; wake(); paintTb(); };
+const resetTb = () => { tb = { i: -1, run: false, end: 0, left: 0, said: -1 }; resched(); wake(); paintTb(); };
 const tbGo = () => { audio();
   if (tb.run) { tb.run = false; tb.left = Math.max(0, (tb.end - performance.now()) / 1000); }
-  else if (tb.i < 0 || tb.i >= segs.length) { if (!segs.length) return; tb.run = true; enter(0); }
+  else if (tb.i < 0 || tb.i >= segs.length) { if (!segs.length) return; tb.run = true; enter(0); askNotify(); }
   else { tb.run = true; tb.end = performance.now() + tb.left * 1000; }
-  wake(); paintTb(); };
-const tbSkip = () => { if (tb.i < 0 || tb.i >= segs.length) return; audio(); const run = tb.run; tb.run = true; enter(tb.i + 1); if (tb.i < segs.length) tb.run = run; paintTb(tb.i >= segs.length ? 'done' : undefined); };
+  resched(); wake(); paintTb(); };
+const tbSkip = () => { if (tb.i < 0 || tb.i >= segs.length) return; audio(); const run = tb.run; tb.run = true; enter(tb.i + 1); if (tb.i < segs.length) tb.run = run; resched(); paintTb(tb.i >= segs.length ? 'done' : undefined); };
 $('tb-go').onclick = tbGo; $('tb-skip').onclick = tbSkip; $('tb-reset').onclick = resetTb;
 
 /* ================= the clock ================= */
 const tick = () => {
   const now = performance.now();
-  if (tm.run) { tm.left = (tm.end - now) / 1000; const w = Math.ceil(tm.left);
-    if (w <= 3 && w >= 1 && w !== tm.said) { tm.said = w; beep(660, .12); }
-    if (tm.left <= 0) { tm.left = 0; tm.run = false; tm.done = true; beep(1046, .5); setTimeout(() => beep(1318, .7), 250); say('Tiempo'); wake(); }
+  if (tm.run) { tm.left = (tm.end - now) / 1000;
+    if (tm.left <= 0) { tm.left = 0; tm.run = false; tm.done = true; say('Tiempo'); notify('¡Tiempo!', 'Terminó el temporizador de ' + fmt(tm.total)); wake(); }
     paintTm(); }
   if (sw.run) paintSw();
   if (tb.run) { while (tb.run && now >= tb.end) { const over = now - tb.end; enter(tb.i + 1); if (tb.run) tb.end -= over; }
-    if (tb.run) { tb.left = (tb.end - now) / 1000; const w = Math.ceil(tb.left); if (w <= 3 && w >= 1 && w !== tb.said && segs[tb.i].d > 3) { tb.said = w; beep(660, .12); } paintTb(); } }
+    if (tb.run) { tb.left = (tb.end - now) / 1000; paintTb(); } }
+  armEnd();
 };
 setInterval(tick, 200);
 const loop = () => { tick(); requestAnimationFrame(loop); }; requestAnimationFrame(loop);
@@ -499,23 +523,29 @@ if (rec) {
     wake();
   };
   rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { handsFree = false; $('heard').textContent = 'Sin permiso de micrófono: podés seguir con los botones.'; paintMic(); wake(); }
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      if (autoTry) { autoTry = false; listening = false; paintMic('stopped'); return; } // needs one tap: the overlay asks for it
+      handsFree = false; local.set('hf', false); $('heard').textContent = 'Sin permiso de micrófono: podés seguir con los botones.'; paintMic(); wake(); }
   };
   $('mic-note').textContent = 'Tocá Manos libres una vez y hablá normal. La primera vez te pide permiso para el micrófono.';
 } else {
   $('mic-note').textContent = 'Este navegador no tiene reconocimiento de voz. Abrí la página en Chrome.';
 }
-const startListening = () => {
+let autoTry = false;
+const startListening = auto => {
   if (!rec) { $('heard').textContent = 'Manos libres necesita Chrome: abrí esta página ahí.'; return; }
-  handsFree = true; wake();
+  handsFree = true; local.set('hf', true); autoTry = !!auto; wake();
   try { rec.start(); $('heard').innerHTML = 'Te escucho: decí <b>empezar</b>, <b>pausa</b>, <b>vuelta</b>…'; } catch { /* already running */ }
 };
 $('mic').onclick = () => {
   audio();
-  if (listening || handsFree) { handsFree = false; try { rec?.stop(); } catch {} paintMic(); wake(); return; }
+  if (listening || handsFree) { handsFree = false; local.set('hf', false); try { rec?.stop(); } catch {} paintMic(); wake(); return; }
   startListening();
 };
 $('resume').onclick = () => { audio(); startListening(); };
+// Always on: it comes back by itself when the app opens or returns to the front.
+if (rec && local.get('hf', false)) startListening(true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && handsFree && !listening) startListening(true); });
 
 /* ================= music ================= */
 const SEARCH = 'https://open.spotify.com/search/entrenamiento%20motivacion';
