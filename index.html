@@ -265,7 +265,13 @@ const notify = async (title, body) => { try { navigator.vibrate?.([400, 150, 400
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   const opt = { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'entreno', renotify: true, requireInteraction: true, vibrate: [400, 150, 400, 150, 800] };
   const reg = await navigator.serviceWorker?.getRegistration(); reg ? reg.showNotification(title, opt) : new Notification(title, opt); } catch {} };
-const say = txt => { if (!$('o-voice').checked || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = 'es-AR'; u.rate = 1.05; speechSynthesis.speak(u); } catch {} };
+let quietUntil = 0; // the mic ignores what it hears while the app itself is speaking
+const say = txt => { if (!$('o-voice').checked || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = 'es-AR'; u.rate = 1.05;
+  quietUntil = performance.now() + 1200 + txt.length * 90; u.onend = () => { quietUntil = performance.now() + 700; }; speechSynthesis.speak(u); } catch {} };
+// Durations in words: "2 minutos y 30 segundos", never a clock time like "0:00".
+const words = sec => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, r = sec % 60, part = (n, a, b) => n + ' ' + (n === 1 ? a : b);
+  const out = [h && part(h, 'hora', 'horas'), m && part(m, 'minuto', 'minutos'), (r || (!h && !m)) && part(r, 'segundo', 'segundos')].filter(Boolean);
+  return out.length > 1 ? out.slice(0, -1).join(', ') + ' y ' + out.at(-1) : out[0]; };
 let lock = null;
 const anyRun = () => tm.run || sw.run || tb.run || handsFree;
 let handsFree = false;
@@ -447,7 +453,7 @@ $('tb-go').onclick = tbGo; $('tb-skip').onclick = tbSkip; $('tb-reset').onclick 
 const tick = () => {
   const now = performance.now();
   if (tm.run) { tm.left = (tm.end - now) / 1000;
-    if (tm.left <= 0) { tm.left = 0; tm.run = false; tm.done = true; say('Tiempo'); notify('¡Tiempo!', 'Terminó el temporizador de ' + fmt(tm.total)); wake(); }
+    if (tm.left <= 0) { tm.left = 0; tm.run = false; tm.done = true; say('Terminó el temporizador'); notify('¡Tiempo!', 'Terminó el temporizador de ' + fmt(tm.total)); wake(); }
     paintTm(); }
   if (sw.run) paintSw();
   if (tb.run) { while (tb.run && now >= tb.end) { const over = now - tb.end; enter(tb.i + 1); if (tb.run) tb.end -= over; }
@@ -469,9 +475,9 @@ const WORDS = [
   ['save', /\b(guard\w*|anot\w*|registr\w*a)\b/],
   ['time', /\b(tiempo|cuanto|cuanto va|hora)\b/],
 ];
-const current = () => view === 'timer' ? { go: tmGo, run: () => tm.run, reset: () => $('tm-reset').click(), save: () => tm.done && $('tm-save').click(), left: () => fmt(tm.left) + (tm.run ? ' restantes' : '') }
-  : view === 'sw' ? { go: swGo, run: () => sw.run, reset: () => $('sw-reset').click(), save: () => swNow() > 1000 && $('sw-save').click(), left: () => fmt(swNow() / 1000) + ' transcurridos' }
-  : { go: tbGo, run: () => tb.run, reset: resetTb, save: () => {}, left: () => tb.i < 0 ? 'sin empezar' : fmt(tb.left) + ' de ' + (NAMES[segs[tb.i]?.t] || '').replace(/[¡!]/g, '') };
+const current = () => view === 'timer' ? { go: tmGo, run: () => tm.run, reset: () => $('tm-reset').click(), save: () => tm.done && $('tm-save').click(), left: () => tm.done ? 'El temporizador terminó' : 'Quedan ' + words(tm.left) }
+  : view === 'sw' ? { go: swGo, run: () => sw.run, reset: () => $('sw-reset').click(), save: () => swNow() > 1000 && $('sw-save').click(), left: () => 'Van ' + words(swNow() / 1000) }
+  : { go: tbGo, run: () => tb.run, reset: resetTb, save: () => {}, left: () => tb.i < 0 ? 'Todavía no empezaste' : tb.i >= segs.length ? 'Terminaste' : 'Quedan ' + words(tb.left) + ' de ' + (NAMES[segs[tb.i]?.t] || '').replace(/[¡!]/g, '').toLowerCase() };
 const parse = raw => { const t = norm(raw);
   const tmr = t.match(/temporizador( de)? (\d+|[a-z]+)( y medio)? (minutos?|segundos?)/);
   if (tmr) { const n = +tmr[2] || NUM[tmr[2]]; if (n) return { cmd: 'timer', s: (n + (tmr[3] ? .5 : 0)) * (tmr[4].startsWith('min') ? 60 : 1) }; }
@@ -514,6 +520,7 @@ if (rec) {
       const prev = i > 0 ? e.results[i - 1][0].transcript.trim() : '';
       if (prev && norm(text).trim().startsWith(norm(prev).trim())) text = text.trim().slice(prev.length);
       const cmds = quick(text);
+      if (performance.now() < quietUntil || speechSynthesis?.speaking) { ran[i] = Math.max(ran[i] || 0, cmds.length); continue; }
       for (let k = ran[i] || 0; k < cmds.length; k++) act({ cmd: cmds[k] }, text);
       ran[i] = Math.max(ran[i] || 0, cmds.length);
       if (r.isFinal) { const p = parse(text); if (p && (p.cmd === 'timer' || p.cmd === 'view')) act(p, text); }
