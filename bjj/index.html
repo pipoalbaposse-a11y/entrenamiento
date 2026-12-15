@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BJJ Marcador</title>
+<meta name="description" content="Reloj de lucha y marcador de BJJ con comandos de voz: puntos, ventajas, castigos y rondas.">
+<meta name="theme-color" content="#0d0d0f">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d0d0f;--card:#18181c;--line:#2c2c33;--ink:#fff;--soft:#a9a9b3;--red:#d21f26;--red2:#a8151b;--blue:#0b3a8c;--blue2:#082a66;--gold:#ffc21a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:40px}
+h1,.time,.pts,.lbl,.go,.cond{font-family:"Barlow Condensed",Impact,sans-serif;text-transform:uppercase;letter-spacing:.02em}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:6px;min-height:48px;padding:0 16px;font-weight:700}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+[hidden]{display:none!important}
+.wrap{padding-inline:max(14px,3.5vw);max-width:760px;margin:0 auto}
+header{display:flex;align-items:center;gap:10px;padding-block:10px 6px}
+header h1{margin:0;font-size:30px;font-weight:800;line-height:1;flex:1}
+header h1 span{color:var(--red)}
+.back{color:var(--soft);text-decoration:none;font-weight:700;font-size:26px;min-height:44px;min-width:36px;display:flex;align-items:center}
+.mic{background:#fff;color:#0d0d0f;display:flex;align-items:center;gap:8px;text-transform:uppercase;font-family:"Barlow Condensed",sans-serif;font-size:18px;letter-spacing:.03em}
+.mic i{width:11px;height:11px;border-radius:50%;background:currentColor;opacity:.45}
+.mic[data-on=true]{background:var(--red);color:#fff}.mic[data-on=true] i{opacity:1;animation:pulse 1s infinite}
+@keyframes pulse{50%{transform:scale(1.5)}}
+.clock{background:var(--card);border:1px solid var(--line);border-top:6px solid var(--red);border-radius:10px;padding:10px 14px 14px;text-align:center;transition:background .25s}
+.clock[data-p=rest]{background:var(--blue2);border-top-color:#fff}
+.clock[data-p=over]{border-top-color:var(--gold)}
+.lbl{display:flex;justify-content:space-between;font-size:20px;font-weight:700;color:var(--soft)}
+.lbl #phase{color:var(--ink)}
+.time{font-size:clamp(76px,26vw,150px);font-weight:800;line-height:.95;font-variant-numeric:tabular-nums;margin:2px 0 8px}
+.clock[data-warn=true] .time{color:var(--gold)}
+.ctrl{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.go{background:var(--red);color:#fff;min-width:170px;font-size:24px;font-weight:800}
+.clock[data-p=work][data-run=true] .go{background:#fff;color:#0d0d0f}
+.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+.heard{margin:8px 2px;color:var(--soft);font-size:14px;min-height:20px;line-height:1.3}.heard b{color:var(--ink)}
+.result{margin:0 0 10px;background:var(--gold);color:#1a1200;border-radius:8px;padding:10px 14px;font-weight:700;font-size:18px;text-align:center}
+.board{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.side{border-radius:10px;padding:10px 10px 12px;color:#fff;display:grid;gap:8px;transition:transform .15s,box-shadow .2s}
+.side.red{background:var(--red)}.side.blue{background:var(--blue)}
+.side.hit{transform:scale(1.02)}
+.side.win{box-shadow:0 0 0 4px var(--gold)}
+.name{width:100%;background:rgba(0,0,0,.22);border:0;border-radius:6px;height:40px;padding:0 10px;font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;text-transform:uppercase;color:#fff}
+.pts{font-size:clamp(84px,24vw,140px);font-weight:800;line-height:.9;text-align:center;font-variant-numeric:tabular-nums}
+.va{display:grid;grid-template-columns:1fr 1fr;gap:6px;text-align:center;font-weight:600;font-size:13px;line-height:1.1}
+.va span{background:rgba(0,0,0,.2);border-radius:6px;padding:4px 2px 6px}
+.va b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:28px;line-height:1.1}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.btns button{background:rgba(0,0,0,.25);color:#fff;font-size:15px;min-height:46px;padding:0 6px}
+.btns button.pt{font-family:"Barlow Condensed",sans-serif;font-size:24px;font-weight:800}
+.btns .sub{grid-column:1/-1;background:#fff;color:#0d0d0f}
+.row{display:flex;gap:8px;margin-top:10px}.row button{flex:1}
+details{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px 14px}
+summary{cursor:pointer;min-height:48px;display:flex;align-items:center;font-family:"Barlow Condensed",sans-serif;font-size:22px;font-weight:700;text-transform:uppercase}
+.set{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.set label{font-weight:600}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{min-height:44px;background:var(--bg);border:1px solid var(--line);padding:0 12px}
+.chips button[aria-pressed=true]{background:#fff;color:#0d0d0f;border-color:#fff}
+.tog{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}.tog input{width:22px;height:22px;accent-color:var(--red)}
+.cmds{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:4px 0 12px;font-size:15px}
+.cmds dt{font-weight:700}.cmds dd{margin:0;color:var(--soft)}
+.note{color:var(--soft);font-size:14px;margin:4px 0 12px}
+.resume{position:fixed;inset:0;z-index:20;border-radius:0;background:rgba(13,13,15,.9);display:grid;place-content:center;gap:10px;text-align:center;padding:24px;font-size:20px}
+.resume b{font-family:"Barlow Condensed",sans-serif;font-size:44px;line-height:1.05;text-transform:uppercase}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="../" aria-label="Volver a Entrenamiento">←</a>
+    <h1>BJJ<span>.</span></h1>
+    <button class="mic" id="mic" data-on="false" aria-pressed="false"><i></i><span id="mic-t">Manos libres</span></button>
+  </header>
+
+  <section class="clock" id="clock" data-p="idle">
+    <div class="lbl"><span id="phase">Listos</span><span id="round"></span></div>
+    <div class="time" id="time" aria-live="off">5:00</div>
+    <div class="ctrl"><button class="go" id="go">Iniciar</button><button class="ghost" id="reset">Reiniciar tiempo</button></div>
+  </section>
+  <p class="heard" id="heard" aria-live="polite">Tocá <b>Manos libres</b> y decí “combate”, “raspada rojo”, “ventaja azul”…</p>
+  <div class="result" id="result" hidden></div>
+
+  <section class="board" id="board"></section>
+  <div class="row"><button class="ghost" id="undo">Deshacer</button><button class="ghost" id="new">Nueva lucha</button></div>
+
+  <details>
+    <summary>Tiempo y sonido</summary>
+    <div class="set"><label>Duración</label><div class="chips" id="c-min"></div></div>
+    <div class="set"><label>Rondas</label><div class="chips" id="c-rounds"></div></div>
+    <div class="set"><label>Descanso entre rondas</label><div class="chips" id="c-rest"></div></div>
+    <div class="tog"><input type="checkbox" id="o-beep" checked><label for="o-beep">Chicharra y pitidos (aviso a 30 s del final)</label></div>
+    <div class="tog"><input type="checkbox" id="o-voice" checked><label for="o-voice">Anunciar puntos y marcador por voz</label></div>
+    <p class="note">Al terminar, la lucha queda anotada en el Registro de Entrenamiento.</p>
+  </details>
+
+  <details>
+    <summary>Comandos de voz</summary>
+    <dl class="cmds">
+      <dt>combate · empezar</dt><dd>arranca el reloj</dd>
+      <dt>pare · pausa</dt><dd>pausa</dd>
+      <dt>seguir</dt><dd>continúa</dd>
+      <dt>derribo · raspada · rodilla + color</dt><dd>2 puntos (“raspada rojo”)</dd>
+      <dt>pasaje + color</dt><dd>3 puntos (“pasaje azul”)</dd>
+      <dt>montada · espalda + color</dt><dd>4 puntos</dd>
+      <dt>dos · tres · cuatro + color</dt><dd>suma esos puntos</dd>
+      <dt>ventaja · castigo + color</dt><dd>suma una ventaja o un castigo</dd>
+      <dt>finalizó + color</dt><dd>gana por finalización</dd>
+      <dt>deshacer</dt><dd>anula lo último</dd>
+      <dt>marcador</dt><dd>te dice cómo va</dd>
+      <dt>tiempo</dt><dd>te dice cuánto queda</dd>
+      <dt>nueva lucha · reiniciar</dt><dd>todo a cero · solo el reloj</dd>
+    </dl>
+    <p class="note">También podés decir el nombre de cada uno en vez del color. Con Manos libres activo, Android puede pausar la música: es una limitación del teléfono con las apps web.</p>
+  </details>
+</div>
+<button class="resume" id="resume" hidden><b>Tocá para volver a escuchar</b><span id="resume-t">Manos libres se pausó</span></button>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const L = { get(k, d) { try { const v = localStorage.getItem('bjj.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('bjj.' + k, JSON.stringify(v)); } catch {} } };
+const norm = t => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ');
+const fmt = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const words = sec => { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60), r = sec % 60, part = (n, a, b) => n + ' ' + (n === 1 ? a : b);
+  const out = [m && part(m, 'minuto', 'minutos'), (r || !m) && part(r, 'segundo', 'segundos')].filter(Boolean); return out.join(' y '); };
+const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- sound, voice out, notifications, screen ---------- */
+let ac = null, sched = [], endT = 0, quietUntil = 0, lock = null, handsFree = false;
+const audio = () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch {} return ac; };
+const tone = (at, f, d, v = .35, type = 'square') => { if (!$('o-beep').checked || !ac) return; at = Math.max(at, ac.currentTime); const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, at); g.gain.exponentialRampToValueAtTime(.001, at + d); o.connect(g).connect(ac.destination); o.start(at); o.stop(at + d + .02); sched.push(o); };
+const beep = (f, d, v) => { if (audio()) tone(ac.currentTime, f, d, v); };
+const buzzer = at => { tone(at, 196, 1.3, .5, 'sawtooth'); tone(at, 233, 1.3, .3, 'sawtooth'); };
+const say = txt => { if (!txt || !$('o-voice').checked || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = 'es-AR'; u.rate = 1.05;
+  quietUntil = performance.now() + 1200 + txt.length * 90; u.onend = () => { quietUntil = performance.now() + 700; }; speechSynthesis.speak(u); } catch {} };
+const askNotify = () => { try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {} };
+const notify = async (title, body) => { try { navigator.vibrate?.([500, 150, 500]); if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const opt = { body, icon: 'icon-192.png', tag: 'bjj', renotify: true, requireInteraction: true, vibrate: [500, 150, 500] };
+  const reg = await navigator.serviceWorker?.getRegistration(); reg ? reg.showNotification(title, opt) : new Notification(title, opt); } catch {} };
+const wake = async () => { const want = T.run || handsFree; try { if (want && navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener?.('release', () => { lock = null; }); } if (!want && lock) { await lock.release(); lock = null; } } catch { lock = null; } };
+
+/* ---------- score ---------- */
+const SIDES = ['red', 'blue'], COLOR = { red: 'Rojo', blue: 'Azul' };
+const blank = side => ({ name: COLOR[side], pts: 0, adv: 0, pen: 0, sub: false });
+let S = L.get('score', null) || { red: blank('red'), blue: blank('blue') }, hist = [], over = false;
+const save = () => L.set('score', S);
+const LABEL = { 2: 'Dos puntos', 3: 'Tres puntos', 4: 'Cuatro puntos', adv: 'Ventaja', pen: 'Castigo', sub: 'Finalización' };
+const line = () => `${S.red.name} ${S.red.pts}, ${S.blue.name} ${S.blue.pts}` + (S.red.adv || S.blue.adv ? `. Ventajas ${S.red.adv} a ${S.blue.adv}` : '');
+const winner = () => { for (const s of SIDES) if (S[s].sub) return { s, why: 'por finalización' };
+  const r = S.red, b = S.blue;
+  if (r.pts !== b.pts) return { s: r.pts > b.pts ? 'red' : 'blue', why: 'por puntos' };
+  if (r.adv !== b.adv) return { s: r.adv > b.adv ? 'red' : 'blue', why: 'por ventajas' };
+  if (r.pen !== b.pen) return { s: r.pen < b.pen ? 'red' : 'blue', why: 'por menos castigos' };
+  return null; };
+const score = (side, what, label) => {
+  if (over) return;
+  hist.push(JSON.stringify(S)); if (hist.length > 60) hist.shift();
+  const a = S[side];
+  if (what === 'adv') a.adv++; else if (what === 'pen') a.pen++; else if (what === 'sub') a.sub = true; else a.pts += +what;
+  save(); paintScore();
+  const el = $('p-' + side); el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 220);
+  beep(what === 'pen' ? 330 : 988, .09, .25);
+  if (what === 'sub') { finish(true); return; }
+  say((label || LABEL[what]) + ' para ' + a.name + '. ' + line());
+};
+const undo = () => { const last = hist.pop(); if (!last) { say('No hay nada para deshacer'); return; }
+  S = JSON.parse(last); if (over && !S.red.sub && !S.blue.sub && T.i < segs.length) over = false; save(); paintAll(); say('Deshecho. ' + line()); };
+const newMatch = () => { S = { red: { ...blank('red'), name: S.red.name }, blue: { ...blank('blue'), name: S.blue.name } }; hist = []; save(); resetClock(); say('Nueva lucha'); };
+
+$('board').innerHTML = SIDES.map(s => `<div class="side ${s}" id="p-${s}">
+  <input class="name" id="n-${s}" maxlength="16" aria-label="Nombre del lado ${COLOR[s].toLowerCase()}">
+  <div class="pts" id="pts-${s}" aria-live="polite">0</div>
+  <div class="va"><span><b id="adv-${s}">0</b>Ventajas</span><span><b id="pen-${s}">0</b>Castigos</span></div>
+  <div class="btns">
+    <button class="pt" data-s="${s}" data-w="2">+2</button><button class="pt" data-s="${s}" data-w="3">+3</button>
+    <button class="pt" data-s="${s}" data-w="4">+4</button><button data-s="${s}" data-w="adv">Ventaja</button>
+    <button data-s="${s}" data-w="pen">Castigo</button><button data-s="${s}" data-w="minus" aria-label="Restar 1 punto a ${COLOR[s]}">−1 pto</button>
+    <button class="sub" data-s="${s}" data-w="sub">Finalizó</button>
+  </div></div>`).join('');
+$('board').onclick = e => { const b = e.target.closest('button[data-w]'); if (!b) return; audio();
+  if (b.dataset.w === 'minus') { const a = S[b.dataset.s]; if (a.pts > 0 && !over) { hist.push(JSON.stringify(S)); a.pts--; save(); paintScore(); } return; }
+  score(b.dataset.s, b.dataset.w); };
+SIDES.forEach(s => { const n = $('n-' + s); n.value = S[s].name; n.onchange = () => { S[s].name = n.value.trim() || COLOR[s]; n.value = S[s].name; save(); }; });
+$('undo').onclick = () => { audio(); undo(); };
+$('new').onclick = () => { audio(); newMatch(); };
+
+const paintScore = () => {
+  SIDES.forEach(s => { $('pts-' + s).textContent = S[s].pts; $('adv-' + s).textContent = S[s].adv; $('pen-' + s).textContent = S[s].pen; });
+  const w = over ? winner() : null;
+  SIDES.forEach(s => $('p-' + s).classList.toggle('win', !!w && w.s === s));
+  $('result').hidden = !over;
+  if (over) $('result').textContent = w ? 'Gana ' + S[w.s].name + ' ' + w.why : 'Empate: decide el árbitro';
+  document.querySelectorAll('.btns button').forEach(b => b.disabled = over);
+};
+
+/* ---------- clock ---------- */
+let cfg = { min: 5, rounds: 1, rest: 60, ...L.get('cfg', {}) };
+let segs = [], T = { i: -1, run: false, end: 0, left: 0 };
+const build = () => { segs = []; for (let r = 1; r <= cfg.rounds; r++) { segs.push({ t: 'work', d: cfg.min * 60, r }); if (r < cfg.rounds && cfg.rest) segs.push({ t: 'rest', d: cfg.rest, r }); } };
+const elapsedWork = () => segs.slice(0, Math.max(0, Math.min(T.i, segs.length))).filter(g => g.t === 'work').reduce((a, g) => a + g.d, 0) + (T.i >= 0 && T.i < segs.length && segs[T.i].t === 'work' ? segs[T.i].d - T.left : 0);
+const enter = i => { T.i = i;
+  if (i >= segs.length) { T.left = 0; finish(false); return; }
+  const g = segs[i]; T.end = performance.now() + g.d * 1000; T.left = g.d;
+  say(g.t === 'work' ? (cfg.rounds > 1 ? 'Ronda ' + g.r + '. Combate' : 'Combate') : 'Terminó el tiempo. Descanso'); };
+const finish = bySub => {
+  if (over) return; over = true; T.run = false; resched(); wake();
+  const w = winner(), used = SIDES.some(s => S[s].pts || S[s].adv || S[s].pen || S[s].sub);
+  const verdict = w ? 'Gana ' + S[w.s].name + ' ' + w.why : used ? 'Empate. Decide el árbitro' : '';
+  say((bySub ? 'Finalización. ' : 'Terminó el tiempo. ') + (verdict ? verdict + (w && w.why === 'por finalización' ? '' : '. ' + line()) : ''));
+  notify(bySub ? 'Finalización' : 'Terminó el tiempo', verdict || 'Fin de la lucha');
+  // Into the Entrenamiento log (same site, same storage).
+  const sec = elapsedWork();
+  if (sec >= 30) { try { const log = JSON.parse(localStorage.getItem('entreno.log') || '[]');
+    log.unshift({ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), day: dayKey(), what: 'BJJ', min: sec / 60,
+      note: (cfg.rounds > 1 ? cfg.rounds + ' rondas · ' : '') + (used ? `${S.red.name} ${S.red.pts} – ${S.blue.name} ${S.blue.pts}` + (verdict ? ' · ' + verdict : '') : 'rolas'), kind: 'bjj' });
+    localStorage.setItem('entreno.log', JSON.stringify(log)); } catch {} }
+  paintAll(); };
+const resetClock = () => { build(); T = { i: -1, run: false, end: 0, left: 0 }; over = false; resched(); wake(); paintAll(); };
+const go = () => { audio();
+  if (over) { newMatch(); return; }
+  if (T.run) { T.run = false; T.left = Math.max(0, (T.end - performance.now()) / 1000); say('Pausa'); }
+  else if (T.i < 0) { T.run = true; enter(0); askNotify(); }
+  else { T.run = true; T.end = performance.now() + T.left * 1000; say('Combate'); }
+  resched(); wake(); paintAll(); };
+// Everything that must sound goes on the audio clock, so it plays on time in the background.
+const resched = () => {
+  sched.forEach(o => { try { o.stop(); } catch {} }); sched = []; clearTimeout(endT);
+  if (!T.run || T.i < 0 || T.i >= segs.length || !audio()) return;
+  const t0 = ac.currentTime; let t = (T.end - performance.now()) / 1000;
+  const plan = (g, end, fresh) => {
+    if (fresh) tone(end - g.d, g.t === 'work' ? 880 : 523, .45, .4);
+    if (g.t === 'work') { if (g.d >= 60) { tone(end - 30, 1046, .1); tone(end - 29.8, 1046, .1); } buzzer(end); }
+    else for (let k = 3; k >= 1; k--) tone(end - k, 660, .12); };
+  plan(segs[T.i], t0 + t, T.left >= segs[T.i].d - .05);
+  for (let j = T.i + 1; j < segs.length; j++) { t += segs[j].d; plan(segs[j], t0 + t, true); }
+  armEnd(); };
+const armEnd = () => { clearTimeout(endT); if (T.run) endT = setTimeout(tick, Math.max(0, T.end - performance.now()) + 60); };
+const tick = () => { const now = performance.now();
+  if (T.run) { while (T.run && now >= T.end) { const late = now - T.end; enter(T.i + 1); if (T.run) T.end -= late; } if (T.run) T.left = (T.end - now) / 1000; paintClock(); armEnd(); } };
+setInterval(tick, 200);
+const paintClock = () => {
+  const g = segs[T.i], p = over ? 'over' : T.i < 0 ? 'idle' : g.t;
+  const c = $('clock'); c.dataset.p = p; c.dataset.run = T.run; c.dataset.warn = p === 'work' && T.left <= 30 && T.left > 0;
+  $('phase').textContent = over ? 'Fin' : T.i < 0 ? 'Listos' : !T.run ? 'Pausa' : g.t === 'work' ? 'Lucha' : 'Descanso';
+  $('round').textContent = cfg.rounds > 1 ? 'Ronda ' + (g ? g.r : over ? cfg.rounds : 1) + '/' + cfg.rounds : '';
+  $('time').textContent = fmt(T.i < 0 ? cfg.min * 60 : T.left);
+  $('go').textContent = over ? 'Nueva lucha' : T.run ? 'Pausa' : T.i < 0 ? 'Iniciar' : 'Seguir'; };
+const paintAll = () => { paintClock(); paintScore(); };
+$('go').onclick = go; $('reset').onclick = () => { audio(); resetClock(); };
+
+/* ---------- settings ---------- */
+const chips = (id, list, key, label) => { const box = $(id);
+  const paint = () => { box.innerHTML = list.map(v => `<button data-v="${v}" aria-pressed="${cfg[key] === v}">${label(v)}</button>`).join(''); };
+  box.onclick = e => { const b = e.target.closest('button'); if (!b || T.run) return; cfg[key] = +b.dataset.v; L.set('cfg', cfg); paint(); resetClock(); }; paint(); };
+chips('c-min', [3, 4, 5, 6, 7, 8, 10], 'min', v => v + ' min');
+chips('c-rounds', [1, 2, 3, 4, 5, 6, 8, 10], 'rounds', v => v);
+chips('c-rest', [0, 30, 60, 90, 120], 'rest', v => v ? (v < 60 ? v + ' s' : v / 60 + ' min') : 'sin');
+['o-beep', 'o-voice'].forEach(id => { $(id).checked = L.get(id, true); $(id).onchange = e => L.set(id, e.target.checked); });
+
+/* ---------- voice commands ---------- */
+const ACT = [[/^(derrib\w*|queda\w*|takedown|proyecc?\w*)$/, 2, 'Derribo'], [/^(raspa\w*|barrid\w*|sweep)$/, 2, 'Raspada'], [/^rodilla$/, 2, 'Rodilla en el vientre'],
+  [/^(pasaje|pasada|paso|pase)$/, 3, 'Pasaje de guardia'], [/^(montad\w*|monta)$/, 4, 'Montada'], [/^espalda$/, 4, 'Toma de espalda'],
+  [/^(dos|2)$/, 2], [/^(tres|3)$/, 3], [/^(cuatro|4)$/, 4], [/^ventajas?$/, 'adv'], [/^(castig\w*|penal\w*|falta)$/, 'pen'], [/^(finaliz\w*|sumision|tapeo|golpeo)$/, 'sub']];
+const CTRL = [[/^(empez\w*|inici\w*|arranc\w*|comenz\w*|dale|combate|luchen|vamos)$/, 'start'], [/^(pausa\w*|pare|parar|stop|alto|frena\w*)$/, 'pause'],
+  [/^(segui\w*|continu\w*|reanud\w*)$/, 'resume'], [/^(deshac\w*|anul\w*|borra\w*|correg\w*|quita\w*)$/, 'undo'], [/^(marcador|puntaje|resultado|tanteador)$/, 'board'],
+  [/^(tiempo|cuanto)$/, 'time'], [/^nueva$/, 'new'], [/^(reinici\w*|resete\w*)$/, 'reset']];
+const sideOf = w => { if (/^roj[oa]s?$/.test(w)) return 'red'; if (/^azul(es)?$/.test(w)) return 'blue';
+  for (const s of SIDES) { const n = norm(S[s].name).trim().split(' ')[0]; if (n.length > 2 && n !== norm(COLOR[s]) && n === w) return s; } return null; };
+// A phrase becomes a list of commands. A score needs a side and an action, in any order.
+const parse = text => { const out = []; let side = null, act = null;
+  for (const w of norm(text).split(' ').filter(Boolean)) {
+    const c = CTRL.find(([re]) => re.test(w)); if (c) { out.push({ k: c[1] }); side = act = null; continue; }
+    const s = sideOf(w), a = ACT.find(([re]) => re.test(w));
+    if (s) { if (act) { out.push({ k: 'score', side: s, what: act[1], label: act[2] }); act = null; } else side = s; }
+    else if (a) { if (side) { out.push({ k: 'score', side, what: a[1], label: a[2] }); side = null; } else act = a; } }
+  return out; };
+const NAMES = { score: 'puntos', start: 'combate', pause: 'pausa', resume: 'seguir', undo: 'deshacer', board: 'marcador', time: 'tiempo', new: 'nueva lucha', reset: 'reiniciar' };
+const run = (c, heard) => {
+  if (c.k === 'score') score(c.side, c.what, c.label);
+  else if (c.k === 'start' || c.k === 'resume') { if (!T.run && !over) go(); }
+  else if (c.k === 'pause') { if (T.run) go(); }
+  else if (c.k === 'undo') undo();
+  else if (c.k === 'board') say(line() + (S.red.pen || S.blue.pen ? `. Castigos ${S.red.pen} a ${S.blue.pen}` : ''));
+  else if (c.k === 'time') say(T.i < 0 ? 'Todavía no empezó' : over ? 'Terminó la lucha' : 'Quedan ' + words(T.left));
+  else if (c.k === 'new') newMatch();
+  else if (c.k === 'reset') resetClock();
+  $('heard').innerHTML = 'Escuché “' + esc(heard.trim().slice(-50)) + '” → <b>' + esc(c.k === 'score' ? (c.label || LABEL[c.what]) + ' ' + S[c.side].name : NAMES[c.k]) + '</b>'; };
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition, rec = SR ? new SR() : null;
+let listening = false, autoTry = false, ran = [];
+const paintMic = reason => { $('resume').hidden = listening || !handsFree; if (!listening && handsFree) $('resume-t').textContent = reason === 'hidden' ? 'La pantalla se apagó o cambiaste de app' : 'El micrófono se detuvo';
+  $('mic').dataset.on = listening; $('mic').setAttribute('aria-pressed', listening); $('mic-t').textContent = listening ? 'Escuchando' : 'Manos libres'; };
+if (rec) {
+  rec.lang = 'es-AR'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) {
+    let text = e.results[i][0].transcript; const prev = i > 0 ? e.results[i - 1][0].transcript.trim() : '';
+    if (prev && norm(text).trim().startsWith(norm(prev).trim())) text = text.trim().slice(prev.length);
+    const cmds = parse(text);
+    if (performance.now() < quietUntil || speechSynthesis?.speaking) { ran[i] = Math.max(ran[i] || 0, cmds.length); continue; }
+    for (let k = ran[i] || 0; k < cmds.length; k++) run(cmds[k], text);
+    ran[i] = Math.max(ran[i] || 0, cmds.length); } };
+  rec.onstart = () => { ran = []; autoTry = false; listening = true; paintMic(); wake(); };
+  const restart = (n = 0) => { if (!handsFree || document.hidden) { paintMic(document.hidden ? 'hidden' : 'stopped'); return; }
+    try { rec.start(); } catch { if (n < 5) setTimeout(() => restart(n + 1), 800); else paintMic('stopped'); } };
+  rec.onend = () => { listening = false; if (handsFree && !document.hidden) setTimeout(restart, 250); else paintMic(document.hidden ? 'hidden' : 'stopped'); wake(); };
+  rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+    if (autoTry) { autoTry = false; listening = false; paintMic('stopped'); return; }
+    handsFree = false; L.set('hf', false); $('heard').textContent = 'Sin permiso de micrófono: podés seguir con los botones.'; paintMic(); wake(); } };
+}
+const listen = auto => { if (!rec) { $('heard').textContent = 'Manos libres necesita Chrome.'; return; }
+  handsFree = true; L.set('hf', true); autoTry = !!auto; wake(); try { rec.start(); } catch {} };
+$('mic').onclick = () => { audio(); if (listening || handsFree) { handsFree = false; L.set('hf', false); try { rec?.stop(); } catch {} paintMic(); wake(); return; } listen(); };
+$('resume').onclick = () => { audio(); listen(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { lock = null; wake(); if (handsFree && !listening) listen(true); } });
+
+resetClock(); hist = [];
+if (rec && L.get('hf', false)) listen(true);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
+}
+</script>
+</body>
+</html>

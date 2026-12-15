@@ -1,5 +1,6 @@
-const CACHE = 'entreno-v5';
-const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = 'entreno-v6';
+const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
+  './bjj/', './bjj/index.html', './bjj/manifest.json', './bjj/icon-192.png', './bjj/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -8,15 +9,14 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  // Pages: network first, so updates arrive; offline falls back to the cached copy.
+  // Pages: network first, so updates arrive; offline, the cached copy of that same page.
   if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request).then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); return res; })
-      .catch(() => caches.match('./index.html')));
+    e.respondWith(fetch(e.request).then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
+      .catch(() => caches.match(e.request).then(hit => hit || caches.match(new URL(e.request.url).pathname.includes('/bjj') ? './bjj/index.html' : './index.html'))));
     return;
   }
   e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
 });
-// Tapping the "time's up" notification brings the app back.
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
