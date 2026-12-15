@@ -158,6 +158,10 @@ let S = L.get('score', null) || { red: blank('red'), blue: blank('blue') }, hist
 const save = () => L.set('score', S);
 const LABEL = { 2: 'Dos puntos', 3: 'Tres puntos', 4: 'Cuatro puntos', adv: 'Ventaja', pen: 'Castigo', sub: 'Finalización' };
 const line = () => `${S.red.name} ${S.red.pts}, ${S.blue.name} ${S.blue.pts}` + (S.red.adv || S.blue.adv ? `. Ventajas ${S.red.adv} a ${S.blue.adv}` : '');
+const pts = n => n + (n === 1 ? ' punto' : ' puntos');
+const board = () => { const r = S.red, b = S.blue, lead = r.pts === b.pts ? 'Empatados' : 'Gana ' + (r.pts > b.pts ? r.name : b.name);
+  return `${lead}. ${r.name} ${pts(r.pts)}, ${b.name} ${pts(b.pts)}.` + (r.adv || b.adv ? ` Ventajas: ${r.adv} a ${b.adv}.` : '') + (r.pen || b.pen ? ` Castigos: ${r.pen} a ${b.pen}.` : '')
+    + (T.run || (T.i >= 0 && !over) ? ' Quedan ' + words(T.left) + '.' : ''); };
 const winner = () => { for (const s of SIDES) if (S[s].sub) return { s, why: 'por finalización' };
   const r = S.red, b = S.blue;
   if (r.pts !== b.pts) return { s: r.pts > b.pts ? 'red' : 'blue', why: 'por puntos' };
@@ -273,15 +277,16 @@ chips('c-rest', [0, 30, 60, 90, 120], 'rest', v => v ? (v < 60 ? v + ' s' : v / 
 const ACT = [[/^(derrib\w*|queda\w*|takedown|proyecc?\w*)$/, 2, 'Derribo'], [/^(raspa\w*|barrid\w*|sweep)$/, 2, 'Raspada'], [/^rodilla$/, 2, 'Rodilla en el vientre'],
   [/^(pasaje|pasada|paso|pase)$/, 3, 'Pasaje de guardia'], [/^(montad\w*|monta)$/, 4, 'Montada'], [/^espalda$/, 4, 'Toma de espalda'],
   [/^(dos|2)$/, 2], [/^(tres|3)$/, 3], [/^(cuatro|4)$/, 4], [/^ventajas?$/, 'adv'], [/^(castig\w*|penal\w*|falta)$/, 'pen'], [/^(finaliz\w*|sumision|tapeo|golpeo)$/, 'sub']];
-const CTRL = [[/^(empez\w*|inici\w*|arranc\w*|comenz\w*|dale|combate|luchen|vamos)$/, 'start'], [/^(pausa\w*|pare|parar|stop|alto|frena\w*)$/, 'pause'],
-  [/^(segui\w*|continu\w*|reanud\w*)$/, 'resume'], [/^(deshac\w*|anul\w*|borra\w*|correg\w*|quita\w*)$/, 'undo'], [/^(marcador|puntaje|resultado|tanteador)$/, 'board'],
+const CTRL = [[/^(empez\w*|inici\w*|arranc\w*|comenz\w*|dale|combate|luchen)$/, 'start'], [/^(pausa\w*|pare|parar|stop|alto|frena\w*)$/, 'pause'],
+  [/^(segui\w*|continu\w*|reanud\w*)$/, 'resume'], [/^(deshac\w*|anul\w*|borra\w*|correg\w*|quita\w*)$/, 'undo'], [/^(marc\w{3,}|mercador\w*|puntaje|resultado|tanteador|score)$/, 'board'],
   [/^(tiempo|cuanto)$/, 'time'], [/^nueva$/, 'new'], [/^(reinici\w*|resete\w*)$/, 'reset']];
 const sideOf = w => { if (/^roj[oa]s?$/.test(w)) return 'red'; if (/^azul(es)?$/.test(w)) return 'blue';
   for (const s of SIDES) { const n = norm(S[s].name).trim().split(' ')[0]; if (n.length > 2 && n !== norm(COLOR[s]) && n === w) return s; } return null; };
 // A phrase becomes a list of commands. A score needs a side and an action, in any order.
 const parse = text => { const out = []; let side = null, act = null;
-  for (const w of norm(text).split(' ').filter(Boolean)) {
-    const c = CTRL.find(([re]) => re.test(w)); if (c) { out.push({ k: c[1] }); side = act = null; continue; }
+  const t = (' ' + norm(text) + ' ').replace(/ como (va|vamos|estamos|esta) /g, ' marcador ').replace(/ mar ca?dor /g, ' marcador ');
+  for (const w of t.split(' ').filter(Boolean)) {
+    const c = CTRL.find(([re]) => re.test(w)); if (c) { if (out.at(-1)?.k !== c[1]) out.push({ k: c[1] }); side = act = null; continue; }
     const s = sideOf(w), a = ACT.find(([re]) => re.test(w));
     if (s) { if (act) { out.push({ k: 'score', side: s, what: act[1], label: act[2] }); act = null; } else side = s; }
     else if (a) { if (side) { out.push({ k: 'score', side, what: a[1], label: a[2] }); side = null; } else act = a; } }
@@ -292,7 +297,7 @@ const run = (c, heard) => {
   else if (c.k === 'start' || c.k === 'resume') { if (!T.run && !over) go(); }
   else if (c.k === 'pause') { if (T.run) go(); }
   else if (c.k === 'undo') undo();
-  else if (c.k === 'board') say(line() + (S.red.pen || S.blue.pen ? `. Castigos ${S.red.pen} a ${S.blue.pen}` : ''));
+  else if (c.k === 'board') say(board());
   else if (c.k === 'time') say(T.i < 0 ? 'Todavía no empezó' : over ? 'Terminó la lucha' : 'Quedan ' + words(T.left));
   else if (c.k === 'new') newMatch();
   else if (c.k === 'reset') resetClock();
