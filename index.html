@@ -86,6 +86,9 @@ nav button[aria-selected=true]{background:var(--ink);color:var(--bg);border-colo
 .laps li{display:grid;grid-template-columns:1fr auto auto;gap:14px;padding:8px 4px;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent);font-variant-numeric:tabular-nums;font-weight:600}
 .laps li span:last-child{opacity:.7}
 .saved{font-weight:700}
+.tmin{display:flex;align-items:center;gap:10px;font-weight:600}
+.tmin input{width:96px;height:44px;text-align:center;border-radius:12px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);background:color-mix(in srgb,currentColor 8%,transparent);color:inherit;font-size:18px;font-weight:700}
+.tmhelp{margin:-6px 0 0;font-size:13px;opacity:.75}
 </style>
 
 <!-- TIMER -->
@@ -94,6 +97,8 @@ nav button[aria-selected=true]{background:var(--ink);color:var(--bg);border-colo
   <div class="ringbox"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="trk" cx="100" cy="100" r="88"/><circle class="prg" id="tm-ring" cx="100" cy="100" r="88" stroke-dasharray="552.9" stroke-dashoffset="0"/></svg>
     <div class="mid"><div class="big" id="tm-time">5:00</div><div class="sub" id="tm-sub">listo</div></div></div>
   <div class="chips" id="tm-chips"></div>
+  <label class="tmin"><span>Otro tiempo</span><input id="tm-in" inputmode="text" placeholder="4:30" aria-describedby="tm-help"></label>
+  <p class="tmhelp" id="tm-help">Escribí “4:30”, “4,5” o “45 s”</p>
   <div class="ctrl"><button class="ghost" id="tm-minus" aria-label="Restar 30 segundos">−30 s</button><button class="go" id="tm-go">Iniciar</button><button class="ghost" id="tm-plus" aria-label="Sumar 30 segundos">+30 s</button></div>
   <div class="ctrl"><button class="ghost" id="tm-reset">Reiniciar</button><button class="ghost" id="tm-save" hidden>Guardar en registro</button></div>
 </section>
@@ -357,6 +362,11 @@ $('copy').onclick = async () => { const rows = [['Fecha', 'Actividad', 'Minutos'
 /* ================= timer ================= */
 let tm = { total: local.get('tm', 300), left: local.get('tm', 300), run: false, end: 0, said: -1, done: false };
 $('tm-chips').innerHTML = [30, 60, 120, 180, 300, 600, 900].map(s => `<button class="ghost" data-s="${s}">${s < 60 ? s + ' s' : s / 60 + ' min'}</button>`).join('');
+const readTime = t => { t = String(t).trim().toLowerCase().replace(',', '.'); let m;
+  if ((m = t.match(/^(\d+):(\d{1,2})$/))) return +m[1] * 60 + +m[2];
+  if ((m = t.match(/^(\d+(?:\.\d+)?)\s*(s|seg\w*)$/))) return Math.round(+m[1]);
+  if ((m = t.match(/^(\d+(?:\.\d+)?)\s*(m|min\w*)?$/))) return Math.round(+m[1] * 60);
+  return NaN; };
 const setTimer = s => { s = Math.min(5940, Math.max(5, Math.round(s))); tm = { total: s, left: s, run: false, end: 0, said: -1, done: false }; local.set('tm', s); resched(); paintTm(); };
 const tmGo = () => { audio(); if (tm.run) { tm.left = Math.max(0, (tm.end - performance.now()) / 1000); tm.run = false; } else { if (tm.done || tm.left <= 0) tm.left = tm.total; tm.done = false; tm.end = performance.now() + tm.left * 1000; tm.run = true; beep(1046, .2); askNotify(); } resched(); wake(); paintTm(); };
 const paintTm = () => {
@@ -367,8 +377,11 @@ const paintTm = () => {
   $('tm-sub').textContent = tm.done ? 'terminó' : 'de ' + fmt(tm.total);
   $('tm-go').textContent = tm.run ? 'Pausar' : tm.done ? 'Otra vez' : tm.left < tm.total ? 'Seguir' : 'Iniciar';
   $('tm-save').hidden = !tm.done;
-  ['tm-minus', 'tm-plus'].forEach(id => $(id).disabled = tm.run);
+  ['tm-minus', 'tm-plus', 'tm-in'].forEach(id => $(id).disabled = tm.run);
+  if (document.activeElement !== $('tm-in')) $('tm-in').value = fmt(tm.total);
 };
+$('tm-in').onchange = e => { const v = readTime(e.target.value); if (!tm.run && Number.isFinite(v) && v > 0) setTimer(v); else e.target.value = fmt(tm.total); };
+$('tm-in').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('tm-chips').onclick = e => { const b = e.target.closest('button'); if (b && !tm.run) setTimer(+b.dataset.s); };
 $('tm-minus').onclick = () => setTimer(tm.total - 30); $('tm-plus').onclick = () => setTimer(tm.total + 30);
 $('tm-go').onclick = tmGo; $('tm-reset').onclick = () => { setTimer(tm.total); wake(); };
