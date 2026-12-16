@@ -66,6 +66,8 @@ summary{cursor:pointer;min-height:48px;display:flex;align-items:center;font-fami
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chips button{min-height:44px;background:var(--bg);border:1px solid var(--line);padding:0 12px}
 .chips button[aria-pressed=true]{background:#fff;color:#0d0d0f;border-color:#fff}
+.cust{display:flex;align-items:center;gap:4px;flex-basis:100%}.cust button{width:44px;padding:0;font-size:22px}
+.cust input{width:72px;height:44px;text-align:center;background:var(--bg);border:1px solid var(--line);border-radius:6px;font-weight:700;font-size:18px}
 .tog{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}.tog input{width:22px;height:22px;accent-color:var(--red)}
 .cmds{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:4px 0 12px;font-size:15px}
 .cmds dt{font-weight:700}.cmds dd{margin:0;color:var(--soft)}
@@ -101,7 +103,7 @@ summary{cursor:pointer;min-height:48px;display:flex;align-items:center;font-fami
     <div class="set"><label>Descanso entre rondas</label><div class="chips" id="c-rest"></div></div>
     <div class="tog"><input type="checkbox" id="o-beep" checked><label for="o-beep">Chicharra y pitidos (aviso a 30 s del final)</label></div>
     <div class="tog"><input type="checkbox" id="o-voice" checked><label for="o-voice">Anunciar puntos y marcador por voz</label></div>
-    <p class="note">Al terminar, la lucha queda anotada en el Registro de Entrenamiento.</p>
+    <p class="note">Para otro tiempo usá − / + (de a 15 s) o escribí el valor: “4:30”, “4,5” o “45 s”. Al terminar, la lucha queda anotada en el Registro de Entrenamiento.</p>
   </details>
 
   <details>
@@ -211,9 +213,10 @@ const paintScore = () => {
 };
 
 /* ---------- clock ---------- */
-let cfg = { min: 5, rounds: 1, rest: 60, ...L.get('cfg', {}) };
+let cfg = { sec: 300, rounds: 1, rest: 60, ...L.get('cfg', {}) };
+if (cfg.min && !L.get('cfg', {}).sec) { cfg.sec = cfg.min * 60; } delete cfg.min;
 let segs = [], T = { i: -1, run: false, end: 0, left: 0 };
-const build = () => { segs = []; for (let r = 1; r <= cfg.rounds; r++) { segs.push({ t: 'work', d: cfg.min * 60, r }); if (r < cfg.rounds && cfg.rest) segs.push({ t: 'rest', d: cfg.rest, r }); } };
+const build = () => { segs = []; for (let r = 1; r <= cfg.rounds; r++) { segs.push({ t: 'work', d: cfg.sec, r }); if (r < cfg.rounds && cfg.rest) segs.push({ t: 'rest', d: cfg.rest, r }); } };
 const elapsedWork = () => segs.slice(0, Math.max(0, Math.min(T.i, segs.length))).filter(g => g.t === 'work').reduce((a, g) => a + g.d, 0) + (T.i >= 0 && T.i < segs.length && segs[T.i].t === 'work' ? segs[T.i].d - T.left : 0);
 const enter = i => { T.i = i;
   if (i >= segs.length) { T.left = 0; finish(false); return; }
@@ -260,18 +263,30 @@ const paintClock = () => {
   const c = $('clock'); c.dataset.p = p; c.dataset.run = T.run; c.dataset.warn = p === 'work' && T.left <= 30 && T.left > 0;
   $('phase').textContent = over ? 'Fin' : T.i < 0 ? 'Listos' : !T.run ? 'Pausa' : g.t === 'work' ? 'Lucha' : 'Descanso';
   $('round').textContent = cfg.rounds > 1 ? 'Ronda ' + (g ? g.r : over ? cfg.rounds : 1) + '/' + cfg.rounds : '';
-  $('time').textContent = fmt(T.i < 0 ? cfg.min * 60 : T.left);
+  $('time').textContent = fmt(T.i < 0 ? cfg.sec : T.left);
   $('go').textContent = over ? 'Nueva lucha' : T.run ? 'Pausa' : T.i < 0 ? 'Iniciar' : 'Seguir'; };
 const paintAll = () => { paintClock(); paintScore(); };
 $('go').onclick = go; $('reset').onclick = () => { audio(); resetClock(); };
 
 /* ---------- settings ---------- */
-const chips = (id, list, key, label) => { const box = $(id);
-  const paint = () => { box.innerHTML = list.map(v => `<button data-v="${v}" aria-pressed="${cfg[key] === v}">${label(v)}</button>`).join(''); };
-  box.onclick = e => { const b = e.target.closest('button'); if (!b || T.run) return; cfg[key] = +b.dataset.v; L.set('cfg', cfg); paint(); resetClock(); }; paint(); };
-chips('c-min', [3, 4, 5, 6, 7, 8, 10], 'min', v => v + ' min');
-chips('c-rounds', [1, 2, 3, 4, 5, 6, 8, 10], 'rounds', v => v);
-chips('c-rest', [0, 30, 60, 90, 120], 'rest', v => v ? (v < 60 ? v + ' s' : v / 60 + ' min') : 'sin');
+// Presets plus a free value: − / + buttons and a box where you type "4:30", "4,5" or "45 s".
+const asTime = v => fmt(v);
+const readTime = t => { t = String(t).trim().toLowerCase().replace(',', '.'); let m;
+  if ((m = t.match(/^(\d+):(\d{1,2})$/))) return +m[1] * 60 + +m[2];
+  if ((m = t.match(/^(\d+(?:\.\d+)?)\s*(s|seg\w*)$/))) return Math.round(+m[1]);
+  if ((m = t.match(/^(\d+(?:\.\d+)?)\s*(m|min\w*)?$/))) return Math.round(+m[1] * 60);
+  return NaN; };
+const setting = (id, key, list, label, { step, lo, hi, time }) => { const box = $(id);
+  const set = v => { if (T.run || !Number.isFinite(v)) { paint(); return; } cfg[key] = Math.min(hi, Math.max(lo, Math.round(v))); L.set('cfg', cfg); paint(); resetClock(); };
+  const paint = () => { box.innerHTML = list.map(v => `<button data-v="${v}" aria-pressed="${cfg[key] === v}">${label(v)}</button>`).join('')
+    + `<span class="cust"><button data-d="-1" aria-label="Menos">−</button><input inputmode="${time ? 'text' : 'numeric'}" value="${time ? asTime(cfg[key]) : cfg[key]}" aria-label="Otro valor" ${T.run ? 'disabled' : ''}><button data-d="1" aria-label="Más">+</button></span>`; };
+  box.onclick = e => { const b = e.target.closest('button'); if (!b) return; audio(); if (b.dataset.v) set(+b.dataset.v); else set(cfg[key] + step * +b.dataset.d); };
+  box.onchange = e => { if (e.target.tagName === 'INPUT') set(time ? readTime(e.target.value) : +e.target.value); };
+  box.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); };
+  paint(); };
+setting('c-min', 'sec', [180, 240, 300, 360, 420, 480, 600], v => v / 60 + ' min', { step: 15, lo: 15, hi: 3600, time: true });
+setting('c-rounds', 'rounds', [1, 2, 3, 4, 5, 6, 8, 10], v => v, { step: 1, lo: 1, hi: 30 });
+setting('c-rest', 'rest', [0, 30, 60, 90, 120], v => v ? (v < 60 ? v + ' s' : v % 60 ? fmt(v) : v / 60 + ' min') : 'sin', { step: 15, lo: 0, hi: 900, time: true });
 ['o-beep', 'o-voice'].forEach(id => { $(id).checked = L.get(id, true); $(id).onchange = e => L.set(id, e.target.checked); });
 
 /* ---------- voice commands ---------- */
